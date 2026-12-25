@@ -13,6 +13,9 @@ import sys
 from pathlib import Path
 
 from google import genai
+from dotenv import load_dotenv
+
+load_dotenv(override=True)
 
 
 def main() -> int:
