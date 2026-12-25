@@ -17,6 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from google import genai
+from dotenv import load_dotenv
+
+load_dotenv(override=True)
 
 
 def extract_audio_mp3(input_path: Path, output_path: Path) -> None:
@@ -69,30 +72,29 @@ def extract_words_from_interaction(interaction: Any) -> list[dict[str, Any]]:
             text = getattr(item, "text", None) or ""
             annotations = getattr(item, "annotations", None) or []
             for ann in annotations:
-                word_info = getattr(ann, "word_info", None)
-                if word_info is None and isinstance(ann, dict):
-                    word_info = ann.get("word_info")
-                if not word_info:
+                d = ann if isinstance(ann, dict) else (
+                    ann.model_dump() if hasattr(ann, "model_dump") else {}
+                )
+                if d.get("type") != "word_info":
                     continue
-                for w in word_info:
-                    d = w if isinstance(w, dict) else w.model_dump()
-                    start_s = d.get("start_offset") or d.get("start_time")
-                    end_s = d.get("end_offset") or d.get("end_time")
-                    word_text = d.get("word")
-                    if word_text is None and text:
-                        start_idx = d.get("start_index")
-                        end_idx = d.get("end_index")
-                        if start_idx is not None and end_idx is not None:
-                            word_text = text.encode("utf-8")[start_idx:end_idx].decode(
-                                "utf-8", errors="replace"
-                            )
-                    words.append(
-                        {
-                            "word": (word_text or "").strip(),
-                            "start": str(start_s) if start_s is not None else "",
-                            "end": str(end_s) if end_s is not None else "",
-                        }
-                    )
+                word_text = d.get("text") or d.get("word")
+                if word_text is None and text:
+                    start_idx = d.get("start_index")
+                    end_idx = d.get("end_index")
+                    if start_idx is not None and end_idx is not None:
+                        word_text = text.encode("utf-8")[start_idx:end_idx].decode(
+                            "utf-8", errors="replace"
+                        )
+                start_s = d.get("start_offset") or d.get("start_time") or ""
+                end_s = d.get("end_offset") or d.get("end_time") or ""
+                words.append(
+                    {
+                        "word": (word_text or "").strip(),
+                        "start": str(start_s),
+                        "end": str(end_s),
+                        "lang": d.get("language_code") or "",
+                    }
+                )
     return words
 
 
@@ -101,20 +103,20 @@ def translate_segments(
     transcript: str,
     words: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    prompt = f"""You are a professional Yoruba-to-English video caption editor and translator.
+    prompt = f"""You are a professional Arabic/Yoruba-to-English video caption editor and translator.
 
-Given a verbatim transcript (which may be in Yoruba, English, or code-switched Yoruba + English)
-and optional word-level timing entries, produce clean, readable, accurately timed English caption
-segments suitable for short-form video subtitles.
+Given a verbatim transcript (which may contain Arabic, Yoruba, English, or code-switched speech,
+such as an Islamic Jumu'ah Khutbah / lecture) and optional word-level timing entries, produce clean,
+readable, accurately timed English caption segments suitable for short-form vertical video subtitles.
 
 Rules:
-- Preserve exact Yoruba diacritics in `originalText` when possible.
-- Translate every Yoruba or mixed Yoruba/English phrase naturally and accurately into `englishText`.
-- If a segment is already pure English, keep `englishText` faithful and punchy.
-- Keep each caption short (max ~12 words, 1–2 lines) and align `startMs`/`endMs` faithfully to the timings.
+- Preserve exact Yoruba diacritics and Arabic script in `originalText`.
+- Translate every Arabic, Yoruba, or mixed phrase naturally, faithfully, and respectfully into `englishText`.
+- Keep Qur'an quotes and Hadith translations accurate and reverent.
+- Keep each caption short (max ~14 words, 1–2 lines) and align `startMs`/`endMs` faithfully to the timings.
 - Do NOT overlap segments. Ensure `endMs > startMs`.
 - Return ONLY a valid JSON array of objects with keys:
-  `startMs` (int), `endMs` (int), `originalText` (string), `englishText` (string), `language` ("yo" | "en" | "yo-en").
+  `startMs` (int), `endMs` (int), `originalText` (string), `englishText` (string), `language` ("ar" | "yo" | "en" | "yo-en" | "ar-yo").
 
 Transcript:
 {transcript}
